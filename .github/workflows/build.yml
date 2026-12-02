@@ -1,0 +1,78 @@
+name: Build Golden Hour App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: GoldenHour-Windows-x64.exe
+            binary_name: dist/GoldenHour.exe
+          - os: windows-11-vs2026-arm
+            artifact_name: GoldenHour-Windows-ARM64.exe
+            binary_name: dist/GoldenHour.exe
+          - os: macos-latest
+            artifact_name: GoldenHour-macOS-AppleSilicon
+            binary_name: dist/GoldenHour
+          - os: ubuntu-latest
+            artifact_name: GoldenHour-Linux-x64
+            binary_name: dist/GoldenHour
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+          if [ -s requirements.txt ]; then pip install -r requirements.txt; fi
+        shell: bash
+
+      - name: Build executable with PyInstaller
+        run: |
+          pyinstaller --onefile --windowed --name GoldenHour golden_hour.py
+
+      - name: Rename artifact for platform
+        run: |
+          mv ${{ matrix.binary_name }} ${{ matrix.artifact_name }}
+        shell: bash
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
